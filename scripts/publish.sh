@@ -3,6 +3,28 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+usage() {
+  cat <<'EOF'
+Usage: scripts/publish.sh [--draft] [extra pebble publish flags...]
+
+Runs tests, builds the .pbw, and publishes it live to the Pebble App Store.
+
+Options:
+  --draft    Upload as an unpublished draft instead of publishing live.
+  -h, --help Show this help message.
+EOF
+}
+
+DRAFT=false
+EXTRA_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --draft) DRAFT=true ;;
+    -h|--help) usage; exit 0 ;;
+    *) EXTRA_ARGS+=("$arg") ;;
+  esac
+done
+
 VERSION=$(node -e "console.log(require('./package.json').version)")
 NAME=$(node -e "console.log(require('./package.json').name)")
 PBW="build/${NAME}.pbw"
@@ -20,9 +42,17 @@ if [ ! -x "$PEBBLE_BIN" ]; then
   exit 1
 fi
 
-echo "Publishing v${VERSION} to the Pebble App Store..."
-exec "$PEBBLE_BIN" publish \
-  --pbw "$PBW" \
-  --source "$SOURCE_URL" \
-  --release-notes "Release v${VERSION}" \
-  "$@"
+PUBLISH_ARGS=(
+  --pbw "$PBW"
+  --source "$SOURCE_URL"
+  --release-notes "Release v${VERSION}"
+)
+
+if [ "$DRAFT" = false ]; then
+  PUBLISH_ARGS+=(--is-published)
+  echo "Publishing v${VERSION} live to the Pebble App Store..."
+else
+  echo "Uploading v${VERSION} as an unpublished draft..."
+fi
+
+exec "$PEBBLE_BIN" publish "${PUBLISH_ARGS[@]}" "${EXTRA_ARGS[@]}"
