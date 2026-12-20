@@ -1,0 +1,120 @@
+{
+  "name": "pebble-vikunja-plugin",
+  "author": "cashpw",
+  "version": "0.1.0",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "build": "python3 scripts/pack-plugin-pbw.py ."
+  },
+  "pebble": {
+    "displayName": "Vikunja",
+    "uuid": "90676370-bf64-4963-8428-9d63b1fcad2e",
+    "sdkVersion": "3",
+    "manifestVersion": 2,
+    "projectType": "plugin",
+    "configPage": "src/config.html",
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "reason": "To connect to your Vikunja server over HTTPS",
+        "required": true
+      },
+      {
+        "name": "LocalNetwork",
+        "reason": "To connect to a self-hosted Vikunja server on your local network",
+        "required": false
+      }
+    ],
+    "plugin": {
+      "description": "Creates Vikunja tasks and reminders and exposes active Vikunja projects as reminder destinations.",
+      "script": "src/plugin/index.js",
+      "sources": [
+        {
+          "category": "reminders",
+          "items": [
+            "list"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "destination": [
+              "shortText"
+            ],
+            "url": [
+              "longText"
+            ]
+          },
+          "supportsMultiple": true,
+          "callerPermissions": [],
+          "suggestedRefreshIntervalSec": 900
+        },
+        {
+          "category": "reminders",
+          "items": [
+            "configured"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "configured": [
+              "boolean",
+              "shortText"
+            ]
+          },
+          "supportsMultiple": false,
+          "callerPermissions": [],
+          "suggestedRefreshIntervalSec": 60
+        }
+      ],
+      "actions": [
+        {
+          "name": "create_reminder",
+          "description": "Create a Vikunja task or reminder. Pass instanceId (a numeric project ID string from reminders/list, not a project title) to choose a project; omit it to use the user's default project or Inbox. due_iso must be an absolute RFC3339 instant with Z or a real numeric UTC offset (for example, 2026-12-25T09:00:00-08:00 for 9:00 AM in Los Angeles, never a naive local timestamp without offset). Omitting notify_before_ms uses the user's auto-remind setting; passing 0 forces a reminder at due_iso.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Task or reminder title."
+              },
+              "due_iso": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Optional absolute RFC3339 due instant with Z or numeric UTC offset (+/-HH:MM)."
+              },
+              "timezone": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional IANA time-zone name supplied by Index for context."
+              },
+              "notify_before_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Optional reminder lead time in milliseconds before due_iso. Ignored when due_iso is omitted; 0 notifies at due_iso."
+              },
+              "instanceId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional numeric Vikunja project ID string from reminders/list (not the project name). Omit for default project or Inbox."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "reminders/list"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        }
+      ]
+    }
+  }
+}
