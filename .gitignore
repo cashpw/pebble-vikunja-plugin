@@ -1,4 +1,5 @@
 build/
+dist/
 node_modules/
 *.pbw
 .DS_Store

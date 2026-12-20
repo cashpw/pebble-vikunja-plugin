@@ -4,8 +4,12 @@
   "version": "0.2.0",
   "license": "MIT",
   "scripts": {
-    "test": "node --test test/*.test.cjs",
-    "build": "python3 scripts/pack-plugin-pbw.py ."
+    "bundle": "esbuild src/plugin/index.js --bundle --format=iife --target=es2020 --outfile=dist/index.js",
+    "test": "npm run bundle && node --test test/*.test.cjs",
+    "build": "npm run bundle && python3 scripts/pack-plugin-pbw.py ."
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
   },
   "pebble": {
     "displayName": "Vikunja",
@@ -28,7 +32,7 @@
     ],
     "plugin": {
       "description": "Creates Vikunja tasks and reminders with projects, recurrence, labels, assignees, and priority.",
-      "script": "src/plugin/index.js",
+      "script": "dist/index.js",
       "sources": [
         {
           "category": "reminders",
@@ -72,7 +76,7 @@
       "actions": [
         {
           "name": "create_reminder",
-          "description": "Create a simple one-off Vikunja task or reminder. Pass instanceId (a numeric project ID string from reminders/list, not a project title) to choose a project; omit it to use the user's default project or Inbox. due_iso must be an absolute RFC3339 instant with Z or a real numeric UTC offset (for example, 2026-12-25T09:00:00-08:00 for 9:00 AM in Los Angeles, never a naive local timestamp without offset). Omitting notify_before_ms uses the user's auto-remind setting; passing 0 forces a reminder at due_iso.",
+          "description": "Create a simple one-off Vikunja task or reminder. Pass instanceId (numeric project ID from reminders/list) to pick a project, or omit for default/Inbox. due_iso must be RFC3339 with Z or +/-HH:MM offset. Omitting notify_before_ms uses auto-remind; 0 notifies at due_iso.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -94,6 +98,7 @@
               "notify_before_ms": {
                 "type": "integer",
                 "minimum": 0,
+                "maximum": 31536000000,
                 "description": "Optional reminder lead time in milliseconds before due_iso. Ignored when due_iso is omitted; 0 notifies at due_iso."
               },
               "instanceId": {
@@ -116,7 +121,7 @@
         },
         {
           "name": "create_vikunja_task",
-          "description": "Create a rich or recurring task/reminder in Vikunja. Use whenever the user specifies a repeating/recurring schedule (e.g. every 3 days, every other Sunday, monthly), tags/labels, assignees, priority, or extra notes/description, including any combination of these in one call. For simple one-off reminders without these extras, prefer the standard reminder tool.",
+          "description": "Create a rich or recurring Vikunja task combining recurrence, labels, assignees, priority, project, or notes in one call. Prefer standard reminders for simple one-off reminders without these extras.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -132,12 +137,12 @@
               "project_name": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Optional Vikunja project name (e.g. 'Pets', 'Cleaning & Maintenance') or numeric project ID. Omit for default project or Inbox."
+                "description": "Optional Vikunja project name (e.g. 'Pets') or numeric project ID. Omit for default project or Inbox."
               },
               "due_iso": {
                 "type": "string",
                 "format": "date-time",
-                "description": "Optional absolute RFC3339 due instant with Z or numeric UTC offset (+/-HH:MM). For recurring tasks, set to the first occurrence."
+                "description": "Optional absolute RFC3339 due instant with Z or numeric UTC offset (+/-HH:MM). Required when setting any recurrence field."
               },
               "timezone": {
                 "type": "string",
@@ -147,6 +152,7 @@
               "notify_before_ms": {
                 "type": "integer",
                 "minimum": 0,
+                "maximum": 31536000000,
                 "description": "Optional reminder lead time in milliseconds before due_iso. Ignored when due_iso is omitted; 0 notifies at due_iso."
               },
               "priority": {
@@ -158,16 +164,18 @@
               "repeat_every_days": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "Optional interval in days between occurrences (e.g. 3 for every three days, 7 for weekly, 14 for every other week). Do not combine with repeat_monthly or repeat_every_hours."
+                "maximum": 3650,
+                "description": "Interval in days between occurrences (e.g. 3, 7, 14). Requires due_iso; do not combine with repeat_monthly or repeat_every_hours."
               },
               "repeat_every_hours": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "Optional interval in hours between occurrences. Do not combine with repeat_every_days or repeat_monthly."
+                "maximum": 87600,
+                "description": "Interval in hours between occurrences. Requires due_iso; do not combine with repeat_every_days or repeat_monthly."
               },
               "repeat_monthly": {
                 "type": "boolean",
-                "description": "Set true to repeat on the same calendar day every month. Do not combine with repeat_every_days or repeat_every_hours."
+                "description": "Set true to repeat on the same calendar day every month. Requires due_iso; do not combine with repeat_every_days or repeat_every_hours."
               },
               "repeat_from": {
                 "type": "string",
@@ -175,21 +183,21 @@
                   "due_date",
                   "completion"
                 ],
-                "description": "Whether recurrence counts from the scheduled due_date (default) or completion date."
+                "description": "Whether interval recurrence counts from scheduled due_date (default) or completion date."
               },
               "labels": {
                 "type": "array",
+                "maxItems": 10,
                 "items": {
-                  "type": "string",
-                  "minLength": 1
+                  "type": "string"
                 },
                 "description": "Optional label/tag names to attach to the task."
               },
               "assignees": {
                 "type": "array",
+                "maxItems": 10,
                 "items": {
-                  "type": "string",
-                  "minLength": 1
+                  "type": "string"
                 },
                 "description": "Optional person names, usernames, or nicknames to assign the task to."
               }

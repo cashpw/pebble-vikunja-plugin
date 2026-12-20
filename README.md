@@ -1,6 +1,6 @@
 # Pebble Vikunja Plugin
 
-A native Pebble Index / Pebble mobile app (`v2.0.0+`) plugin for sending voice reminders and rich tasks directly to a self-hosted [Vikunja](https://vikunja.io/) instance.
+A native Pebble Index / Pebble mobile app (`v2.0.0+`) plugin for sending voice reminders and rich tasks directly to [Vikunja](https://vikunja.io/) (Vikunja Cloud or self-hosted).
 
 ## Features
 
@@ -16,10 +16,9 @@ A native Pebble Index / Pebble mobile app (`v2.0.0+`) plugin for sending voice r
 ## Vikunja API Token Setup
 
 1. Open your Vikunja web app and go to **Settings → API Tokens → Create a token**.
-2. Choose permissions using Vikunja's preset buttons:
-   - **Recommended (easiest, full v0.2 features):** Select **Full Access** — covers projects, tasks, recurrence, labels, and project assignees in one click. *(Tokens are always bounded by your own user permissions.)*
-   - **Alternative preset:** Select **Task Management**, and ensure **Projects: Read All** is enabled (plus **Project Users: Read All** if using assignees).
-   - **Minimal (capture-only without labels/assignees):** Enable only **Projects: Read All** and **Tasks: Create** (covers simple reminders, projects, priority, notes, and recurrence).
+2. Choose permissions:
+   - **Recommended:** Select the **Task Management** preset (already includes Tasks, Labels, Task Labels, Task Assignees, and Projects: Read All). Add **Projects Users → Read all** if you want assignee discovery.
+   - **Minimal (capture-only without labels/assignees):** Enable only **Projects → Read all** and **Tasks → Create** (covers simple reminders, projects, priority, notes, and recurrence).
 3. Copy the `tk_...` token immediately and paste it into the Vikunja plugin settings page in the Pebble mobile app.
 
 ## Building & Sideloading
