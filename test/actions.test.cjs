@@ -339,6 +339,26 @@ describe('create_vikunja_task action', () => {
     assert.equal(assigned[0].userId, 1);
     assert.equal(assigned[1].userId, 1);
   });
+
+  it('interprets naive local wall-clock due_iso in the phone local timezone', async () => {
+    let sentBody = null;
+    const h = createHarness(
+      configuredStore({ local: { 'vikunja.default_project_id': '1' } }),
+      async (_url, opts) => {
+        sentBody = JSON.parse(opts.body);
+        return jsonResponse(201, { id: 101 });
+      }
+    );
+
+    await h.callAction({
+      action: 'create_vikunja_task',
+      args: { title: 'Take medicine', due_iso: '2026-12-21T07:00:00', repeat_every_days: 1 },
+    });
+
+    const expectedUtc = new Date(2026, 11, 21, 7, 0, 0).toISOString();
+    assert.equal(sentBody.due_date, expectedUtc);
+    assert.equal(sentBody.repeat_after, 86400);
+  });
 });
 
 describe('list_vikunja_tasks action', () => {

@@ -1,7 +1,7 @@
 {
   "name": "pebble-vikunja-plugin",
   "author": "cashpw",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "scripts": {
     "bundle": "esbuild src/plugin/index.js --bundle --format=iife --target=es2020 --outfile=dist/index.js",
@@ -141,8 +141,7 @@
               },
               "due_iso": {
                 "type": "string",
-                "format": "date-time",
-                "description": "Optional absolute RFC3339 due instant with Z or numeric UTC offset (+/-HH:MM). Required when setting any recurrence field."
+                "description": "Optional due date-time. Prefer local wall-clock 'YYYY-MM-DDTHH:MM:SS' with NO Z (interpreted in the phone's local timezone, e.g. '2026-12-21T07:00:00' for 7:00 AM), or RFC3339 with the real numeric UTC offset (e.g. '-08:00'). Never append Z to a local time. Required when setting recurrence."
               },
               "timezone": {
                 "type": "string",

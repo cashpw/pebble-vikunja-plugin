@@ -21,10 +21,17 @@ export function validWholeMilliseconds(value) {
     Math.floor(value) === value && value >= 0 && value <= MAX_NOTIFY_BEFORE_MS;
 }
 
-/** Strictly parse absolute RFC3339 timestamps (matching CoreApp destination plugins). */
-export function parseDueIso(value) {
-  var match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|[+-](\d{2}):(\d{2}))$/.exec(value);
+/**
+ * Parse RFC3339 timestamps. When allowNaiveLocal is true (used by create_vikunja_task),
+ * also accepts naive local wall-clock 'YYYY-MM-DDTHH:MM:SS' and converts using the phone's
+ * local timezone so LLMs never have to guess UTC offsets or mistakenly append 'Z'.
+ */
+export function parseDueIso(value, allowNaiveLocal) {
+  var match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:([Zz])|([+-])(\d{2}):(\d{2}))?$/.exec(value);
   if (!match) return null;
+
+  var hasZone = match[8] !== undefined || match[9] !== undefined;
+  if (!hasZone && !allowNaiveLocal) return null;
 
   var year = Number(match[1]);
   var month = Number(match[2]);
@@ -32,8 +39,9 @@ export function parseDueIso(value) {
   var hour = Number(match[4]);
   var minute = Number(match[5]);
   var second = Number(match[6]);
-  var offsetHour = match[7] === undefined ? 0 : Number(match[7]);
-  var offsetMinute = match[8] === undefined ? 0 : Number(match[8]);
+  var ms = match[7] ? Number((match[7] + '000').slice(0, 3)) : 0;
+  var offsetHour = match[10] === undefined ? 0 : Number(match[10]);
+  var offsetMinute = match[11] === undefined ? 0 : Number(match[11]);
   var leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   var days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   if (
@@ -45,7 +53,9 @@ export function parseDueIso(value) {
     return null;
   }
 
-  var date = new Date(value);
+  var date = hasZone
+    ? new Date(value)
+    : new Date(year, month - 1, day, hour, minute, second, ms);
   if (isNaN(date.getTime())) return null;
   return date.toISOString();
 }
@@ -231,11 +241,16 @@ export function parseTaskFields(args, allowRich) {
   var dueIsoUtc = null;
   if (hasArg(args, 'due_iso')) {
     if (typeof args.due_iso !== 'string' || !args.due_iso) {
-      return { ok: false, error: 'due_iso must be an absolute RFC3339 date-time.' };
+      return { ok: false, error: 'due_iso must be a valid date-time.' };
     }
-    dueIsoUtc = parseDueIso(args.due_iso);
+    dueIsoUtc = parseDueIso(args.due_iso, allowRich);
     if (!dueIsoUtc) {
-      return { ok: false, error: 'due_iso must be a valid absolute RFC3339 date-time with Z or a numeric offset.' };
+      return {
+        ok: false,
+        error: allowRich
+          ? 'due_iso must be local YYYY-MM-DDTHH:MM:SS or RFC3339 with a numeric UTC offset.'
+          : 'due_iso must be a valid absolute RFC3339 date-time with Z or a numeric offset.',
+      };
     }
   }
 
