@@ -6,6 +6,7 @@ import {
   AUTO_CREATE_LABELS_KEY,
   AUTO_REMIND_KEY,
   clearAllSettings,
+  DEFAULT_ASSIGNEE_KEY,
   DEFAULT_PRIORITY_KEY,
   DEFAULT_PROJECT_KEY,
   getApiToken,
@@ -132,6 +133,7 @@ export function registerConfig() {
             default_priority: conn.prefs.defaultPriority,
             auto_create_labels: conn.prefs.autoCreateLabels,
             assignees: conn.prefs.assignees,
+            default_assignee_id: conn.prefs.defaultAssigneeId,
           });
           return;
         }
@@ -216,6 +218,12 @@ export function registerConfig() {
             return;
           }
 
+          var defaultAssignee = String(message.default_assignee_id || '').trim();
+          if (defaultAssignee && (!/^\d+$/.test(defaultAssignee) || Number(defaultAssignee) <= 0)) {
+            respond({ ok: false, error: 'Invalid default assignee ID.' });
+            return;
+          }
+
           var autoRemind = message.auto_remind !== false;
           var priority = Number(message.default_priority || 0);
           if (!isFinite(priority) || priority < 0 || priority > 5) {
@@ -231,6 +239,7 @@ export function registerConfig() {
               ? sanitizeAssignees(message.assignees)
               : saveCreds.stored.assignees;
           }
+          var savedDefaultAssignee = switchingServer ? '' : defaultAssignee;
 
           await setApiToken(saveCreds.token);
           setLocal(URL_KEY, saveCreds.parsed.webRoot);
@@ -240,6 +249,7 @@ export function registerConfig() {
           setLocal(DEFAULT_PRIORITY_KEY, String(Math.floor(priority)));
           setLocal(AUTO_CREATE_LABELS_KEY, autoCreateLabels ? 'true' : 'false');
           setLocal(ASSIGNEES_KEY, assigneesToSave.length > 0 ? JSON.stringify(assigneesToSave) : '');
+          setLocal(DEFAULT_ASSIGNEE_KEY, savedDefaultAssignee);
 
           refreshPluginSources();
           respond({
@@ -248,6 +258,7 @@ export function registerConfig() {
             ready: true,
             url: saveCreds.parsed.webRoot,
             assignees: assigneesToSave,
+            default_assignee_id: savedDefaultAssignee,
           });
           return;
         }

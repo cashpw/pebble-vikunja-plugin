@@ -303,6 +303,42 @@ describe('create_vikunja_task action', () => {
     assert.equal(unknown.error.code, 'INVALID_ARGS');
     assert.match(unknown.error.message, /Available projects: Home Care, Home Office/);
   });
+
+  it('applies default_assignee_id only on the default project and skips it on explicit shared projects', async () => {
+    const assigned = [];
+    const h = createHarness(
+      configuredStore({
+        local: {
+          'vikunja.default_project_id': '1',
+          'vikunja.default_assignee_id': '1',
+        },
+      }),
+      async (url, opts) => {
+        if (url.includes('/projects?')) return jsonResponse(200, [{ id: 1, title: 'Inbox' }, { id: 3, title: 'Shared' }]);
+        if (opts.method === 'PUT' && url.includes('/tasks') && !url.includes('/assignees')) {
+          return jsonResponse(201, { id: assigned.length + 10 });
+        }
+        if (opts.method === 'PUT' && url.endsWith('/assignees')) {
+          assigned.push({ url, userId: JSON.parse(opts.body).user_id });
+          return jsonResponse(201, {});
+        }
+        return jsonResponse(404, {});
+      }
+    );
+
+    // Default project via create_reminder -> auto-assigns user #1
+    await h.callAction({ action: 'create_reminder', args: { title: 'Cut down wasp trap' } });
+    // Default project via create_vikunja_task -> auto-assigns user #1
+    await h.callAction({ action: 'create_vikunja_task', args: { title: 'Take meds', due_iso: '2026-12-21T07:00:00-08:00', repeat_every_days: 1 } });
+    // Explicit shared project -> does NOT auto-assign
+    await h.callAction({ action: 'create_vikunja_task', args: { title: 'Buy groceries', project_name: 'Shared' } });
+    // Explicit instanceId on create_reminder -> does NOT auto-assign
+    await h.callAction({ action: 'create_reminder', args: { title: 'Shared chore', instanceId: '3' } });
+
+    assert.equal(assigned.length, 2);
+    assert.equal(assigned[0].userId, 1);
+    assert.equal(assigned[1].userId, 1);
+  });
 });
 
 describe('list_vikunja_tasks action', () => {

@@ -153,7 +153,7 @@ async function resolveTargetProject(conn, args, isRich, respond) {
       respond.error('INVALID_ARGS', 'instanceId must be a positive numeric Vikunja project ID.');
       return null;
     }
-    return { id: Number(rawInstance), title: '' };
+    return { id: Number(rawInstance), title: '', isDefaultProject: false };
   }
 
   if (isRich && hasArg(args, 'project_name') && String(args.project_name).trim()) {
@@ -167,11 +167,11 @@ async function resolveTargetProject(conn, args, isRich, respond) {
       respond.error('INVALID_ARGS', resolved.error);
       return null;
     }
-    return { id: resolved.project.id, title: resolved.project.title.trim() };
+    return { id: resolved.project.id, title: resolved.project.title.trim(), isDefaultProject: false };
   }
 
   if (conn.prefs.defaultProjectId) {
-    return { id: Number(conn.prefs.defaultProjectId), title: '' };
+    return { id: Number(conn.prefs.defaultProjectId), title: '', isDefaultProject: true };
   }
 
   var projectLookup = await fetchProjects(conn.apiRoot, conn.token, MAX_PAGES);
@@ -185,7 +185,7 @@ async function resolveTargetProject(conn, args, isRich, respond) {
     return null;
   }
   var matched = projectLookup.projects.find(function (p) { return p.id === defaultId; });
-  return { id: defaultId, title: matched ? matched.title.trim() : '' };
+  return { id: defaultId, title: matched ? matched.title.trim() : '', isDefaultProject: true };
 }
 
 async function executeCreate(conn, args, isRich, respond) {
@@ -216,6 +216,20 @@ async function executeCreate(conn, args, isRich, respond) {
   }
   if (isRich && parsed.fields.assignees.length > 0) {
     warnings = warnings.concat(await attachAssigneesBestEffort(conn, project.id, taskId, parsed.fields.assignees));
+  } else if (project.isDefaultProject && conn.prefs.defaultAssigneeId) {
+    var defaultAssignResp = await attachAssignee(
+      conn.apiRoot,
+      conn.token,
+      taskId,
+      Number(conn.prefs.defaultAssigneeId)
+    );
+    if (!defaultAssignResp.ok) {
+      warnings.push(
+        defaultAssignResp.status === 403
+          ? 'could not apply default assignee (permission or project membership denied)'
+          : 'could not apply default assignee'
+      );
+    }
   }
 
   // Point of no return: the task is already saved in Vikunja, so always respond.ok

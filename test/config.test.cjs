@@ -33,11 +33,14 @@ describe('config handler', () => {
       auto_create_labels: true,
       default_priority: 3,
       assignees: [{ id: 2, username: 'cayla', name: 'Cayla', aliases: ['wife'] }],
+      default_assignee_id: '2',
     });
     assert.equal(saveRes.ok, true);
+    assert.equal(saveRes.default_assignee_id, '2');
     assert.equal(h.secure.get('vikunja_api_token'), 'tk_abc');
     assert.equal(h.local.get('vikunja.server_url'), 'https://todo.example.com');
     assert.equal(h.local.get('vikunja.default_project_id'), '1');
+    assert.equal(h.local.get('vikunja.default_assignee_id'), '2');
     assert.equal(h.refreshed.length, 1);
 
     // Same-server save with blank token keeps existing token
@@ -54,20 +57,24 @@ describe('config handler', () => {
     assert.equal((await h.callConfig({ type: 'test', url: 'https://other.example.com', token: '' })).stage, 'auth');
     assert.equal((await h.callConfig({ type: 'save', url: 'https://other.example.com', token: '' })).ok, false);
 
-    // Switching to a new server with a new token clears stale assignees & default project
+    // Switching to a new server with a new token clears stale assignees, default assignee & default project
     const switchServer = await h.callConfig({
       type: 'save',
       url: 'https://other.example.com',
       token: 'tk_new',
       default_project_id: '1',
+      default_assignee_id: '2',
       assignees: [{ id: 2, username: 'cayla', name: 'Cayla', aliases: ['wife'] }],
     });
     assert.equal(switchServer.ok, true);
     assert.deepEqual(switchServer.assignees, []);
+    assert.equal(switchServer.default_assignee_id, '');
     assert.equal(h.local.has('vikunja.default_project_id'), false);
+    assert.equal(h.local.has('vikunja.default_assignee_id'), false);
 
-    // Invalid default_project_id "0" rejected
+    // Invalid default_project_id "0" and default_assignee_id "0" rejected
     assert.equal((await h.callConfig({ type: 'save', url: 'https://other.example.com', token: '', default_project_id: '0' })).ok, false);
+    assert.equal((await h.callConfig({ type: 'save', url: 'https://other.example.com', token: '', default_assignee_id: '0' })).ok, false);
 
     // Forget clears all keys including assignees & auto_create_labels
     const forgetRes = await h.callConfig({ type: 'forget' });

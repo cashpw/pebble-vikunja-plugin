@@ -1,6 +1,6 @@
 // Pure domain parsers, resolvers, and Vikunja task payload builders.
 
-export var MAX_NOTIFY_BEFORE_MS = 31536000000; // 365 days
+export var MAX_NOTIFY_BEFORE_MS = 2147483647;  // ~24.8 days (fits 32-bit Int in AgentNenya)
 export var MAX_REPEAT_DAYS = 3650;             // ~10 years
 export var MAX_REPEAT_HOURS = 87600;           // ~10 years
 export var MAX_ITEMS_PER_ARRAY = 10;

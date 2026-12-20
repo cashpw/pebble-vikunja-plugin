@@ -10,6 +10,7 @@ export var AUTO_REMIND_KEY = 'vikunja.auto_remind';
 export var DEFAULT_PRIORITY_KEY = 'vikunja.default_priority';
 export var AUTO_CREATE_LABELS_KEY = 'vikunja.auto_create_labels';
 export var ASSIGNEES_KEY = 'vikunja.assignees';
+export var DEFAULT_ASSIGNEE_KEY = 'vikunja.default_assignee_id';
 
 var MAX_STORED_ASSIGNEES = 100;
 var MAX_ALIASES_PER_USER = 10;
@@ -105,6 +106,7 @@ export function getPreferences() {
     ? Math.floor(priorityNum)
     : 0;
   var autoCreateLabels = getLocal(AUTO_CREATE_LABELS_KEY) === 'true';
+  var defaultAssigneeId = String(getLocal(DEFAULT_ASSIGNEE_KEY) || '').trim();
 
   return {
     url: rawUrl,
@@ -114,6 +116,7 @@ export function getPreferences() {
     defaultPriority: defaultPriority,
     autoCreateLabels: autoCreateLabels,
     assignees: getStoredAssignees(),
+    defaultAssigneeId: /^\d+$/.test(defaultAssigneeId) && Number(defaultAssigneeId) > 0 ? defaultAssigneeId : '',
   };
 }
 
@@ -151,4 +154,5 @@ export async function clearAllSettings() {
   setLocal(DEFAULT_PRIORITY_KEY, '');
   setLocal(AUTO_CREATE_LABELS_KEY, '');
   setLocal(ASSIGNEES_KEY, '');
+  setLocal(DEFAULT_ASSIGNEE_KEY, '');
 }

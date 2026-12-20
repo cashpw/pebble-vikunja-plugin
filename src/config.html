@@ -187,6 +187,13 @@
       <button id="loadUsers" class="secondary" type="button">Load users from Vikunja</button>
     </div>
     <div id="usersStatus" class="status-box" role="status" aria-live="polite" hidden></div>
+
+    <label for="defaultAssignee">Default assignee (default project only)</label>
+    <select id="defaultAssignee">
+      <option value="">None (leave unassigned)</option>
+    </select>
+    <p class="note">Applies only when a task goes to your default project and no one else is named. Shared projects stay unassigned.</p>
+
     <div id="usersList"></div>
     <p id="usersEmpty" class="note">No users loaded yet.</p>
   </fieldset>
@@ -274,6 +281,30 @@
         return (u.username || u.name || 'User') + ' (#' + u.id + ')';
       }
 
+      function populateDefaultAssignee(selectedId) {
+        var sel = $('defaultAssignee');
+        sel.textContent = '';
+        var noneOpt = document.createElement('option');
+        noneOpt.value = '';
+        noneOpt.textContent = 'None (leave unassigned)';
+        sel.appendChild(noneOpt);
+
+        assigneesState.forEach(function (u) {
+          var opt = document.createElement('option');
+          opt.value = String(u.id);
+          opt.textContent = userDisplayName(u);
+          sel.appendChild(opt);
+        });
+
+        if (selectedId && !Array.from(sel.options).some(function (o) { return o.value === selectedId; })) {
+          var prev = document.createElement('option');
+          prev.value = selectedId;
+          prev.textContent = 'User #' + selectedId;
+          sel.appendChild(prev);
+        }
+        sel.value = selectedId || '';
+      }
+
       function renderAssignees() {
         var container = $('usersList');
         container.textContent = '';
@@ -298,10 +329,16 @@
           removeBtn.setAttribute('aria-label', 'Remove ' + display);
           removeBtn.disabled = busy;
           removeBtn.onclick = function () {
+            var removedId = String(u.id);
             assigneesState.splice(idx, 1);
+            var clearedDefault = $('defaultAssignee').value === removedId;
             renderAssignees();
+            populateDefaultAssignee(clearedDefault ? '' : $('defaultAssignee').value);
             setDirty(true);
-            setUsersStatus('Removed ' + display + '. Tap "Save settings" to confirm or "Load users from Vikunja" to restore.');
+            setUsersStatus(
+              'Removed ' + display + (clearedDefault ? ' and cleared default assignee' : '') +
+              '. Tap "Save settings" to confirm or "Load users from Vikunja" to restore.'
+            );
           };
           header.appendChild(removeBtn);
           row.appendChild(header);
@@ -357,6 +394,7 @@
           $('defaultPriority').value = String(r.default_priority || 0);
           assigneesState = Array.isArray(r.assignees) ? r.assignees : [];
           renderAssignees();
+          populateDefaultAssignee(r.default_assignee_id || '');
           setUsersStatus('');
           setDirty(false);
           $('forget').hidden = !r.configured;
@@ -378,7 +416,7 @@
         }
       }
 
-      ['url', 'token', 'defaultProject', 'autoRemind', 'autoCreateLabels', 'defaultPriority'].forEach(function (id) {
+      ['url', 'token', 'defaultProject', 'defaultAssignee', 'autoRemind', 'autoCreateLabels', 'defaultPriority'].forEach(function (id) {
         $(id).addEventListener('change', function () { setDirty(true); });
       });
 
@@ -432,6 +470,7 @@
           }
           assigneesState = Array.isArray(r.users) ? r.users : [];
           renderAssignees();
+          populateDefaultAssignee($('defaultAssignee').value);
           setDirty(true);
           var suffix = r.truncated ? ' (scanned first 25 projects)' : '';
           setUsersStatus('Loaded ' + assigneesState.length + ' user' + (assigneesState.length === 1 ? '' : 's') + suffix + '. Edit nicknames if desired, then tap "Save settings".');
@@ -457,6 +496,7 @@
             auto_create_labels: $('autoCreateLabels').checked,
             default_priority: Number($('defaultPriority').value || 0),
             assignees: assigneesState,
+            default_assignee_id: $('defaultAssignee').value,
           });
           if (!r.ok) {
             setStatus(r.error || 'Could not save settings.');
@@ -468,6 +508,7 @@
             assigneesState = r.assignees;
             renderAssignees();
           }
+          populateDefaultAssignee(r.default_assignee_id || '');
           $('forget').hidden = false;
           $('confirmDisconnect').hidden = true;
           setDirty(false);

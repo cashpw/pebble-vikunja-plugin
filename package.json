@@ -1,7 +1,7 @@
 {
   "name": "pebble-vikunja-plugin",
   "author": "cashpw",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "scripts": {
     "bundle": "esbuild src/plugin/index.js --bundle --format=iife --target=es2020 --outfile=dist/index.js",
@@ -31,7 +31,7 @@
       }
     ],
     "plugin": {
-      "description": "Creates, lists, and completes Vikunja tasks and reminders with projects, recurrence, labels, assignees, and priority.",
+      "description": "Vikunja reminders & tasks. Prefer this over built-in create_reminder for reminders, to-dos, repeating schedules (every day/morning/week/month), tags, assignees, projects, listing, or completing.",
       "script": "dist/index.js",
       "sources": [
         {
@@ -98,7 +98,7 @@
               "notify_before_ms": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 31536000000,
+                "maximum": 2147483647,
                 "description": "Optional reminder lead time in milliseconds before due_iso. Ignored when due_iso is omitted; 0 notifies at due_iso."
               },
               "instanceId": {
@@ -121,7 +121,7 @@
         },
         {
           "name": "create_vikunja_task",
-          "description": "Create a rich or recurring Vikunja task combining recurrence, labels, assignees, priority, project, or notes in one call. Prefer standard reminders for simple one-off reminders without these extras.",
+          "description": "Create a Vikunja reminder or task. Prefer this over built-in create_reminder—especially for repeating schedules (every day/morning/week/month), tags/labels, assignees, priority, project, or notes. Supports any combination in one call.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -152,7 +152,7 @@
               "notify_before_ms": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 31536000000,
+                "maximum": 2147483647,
                 "description": "Optional reminder lead time in milliseconds before due_iso. Ignored when due_iso is omitted; 0 notifies at due_iso."
               },
               "priority": {
