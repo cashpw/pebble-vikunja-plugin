@@ -46,6 +46,8 @@ PUBLISH_ARGS=(
   --pbw "$PBW"
   --source "$SOURCE_URL"
   --release-notes "Release v${VERSION}"
+  --icon-small "assets/icon-small.png"
+  --icon-large "assets/icon-large.png"
 )
 
 if [ "$DRAFT" = false ]; then
