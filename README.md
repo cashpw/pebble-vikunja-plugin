@@ -17,7 +17,7 @@ A native Pebble Index / Pebble mobile app (`v2.0.0+`) plugin for sending voice r
 
 1. Open your Vikunja web app and go to **Settings → API Tokens → Create a token**.
 2. Choose permissions:
-   - **Recommended:** Select the **Task Management** preset (already includes Tasks, Labels, Task Labels, Task Assignees, and Projects: Read All). Add **Projects Users → Read all** if you want assignee discovery.
+   - **Recommended:** Select the **Task Management** preset (already includes Tasks, Labels, Task Labels, Task Assignees, and Projects: Read All). Add **Projects → Projectusers** if you want assignee discovery.
    - **Minimal (capture-only without labels/assignees):** Enable only **Projects → Read all** and **Tasks → Create** (covers simple reminders, projects, priority, notes, and recurrence).
 3. Copy the `tk_...` token immediately and paste it into the Vikunja plugin settings page in the Pebble mobile app.
 
