@@ -402,4 +402,183 @@ describe('config handler', () => {
     });
     assert.equal(saveErr.ok, false);
   });
+
+  it('discovers users across projects and preserves local aliases on load_users and save', async () => {
+    const h = createHarness(configuredStore(), async (url) => {
+      if (url.includes('/projects?')) {
+        return jsonResponse(200, [
+          { id: 1, title: 'Inbox', is_archived: false },
+          { id: 3, title: 'Shared', is_archived: false },
+        ]);
+      }
+      if (url.endsWith('/projects/1/projectusers')) {
+        return jsonResponse(200, [{ id: 1, username: 'cash', name: '' }]);
+      }
+      if (url.endsWith('/projects/3/projectusers')) {
+        return jsonResponse(200, [
+          { id: 1, username: 'cash', name: '' },
+          { id: 2, username: 'cayla', name: 'Cayla' },
+        ]);
+      }
+      return jsonResponse(404, {});
+    });
+
+    const loaded = await h.callConfig({
+      type: 'load_users',
+      existing_assignees: [{ id: 2, username: 'cayla', name: '', aliases: ['wife'] }],
+    });
+    assert.equal(loaded.ok, true);
+    assert.equal(loaded.users.length, 2);
+    assert.deepEqual(loaded.users[1], { id: 2, username: 'cayla', name: 'Cayla', aliases: ['wife'] });
+
+    const saved = await h.callConfig({
+      type: 'save',
+      url: 'https://todo.example.com',
+      token: '',
+      auto_create_labels: true,
+      assignees: loaded.users,
+    });
+    assert.equal(saved.ok, true);
+    const status = await h.callConfig({ type: 'status' });
+    assert.equal(status.auto_create_labels, true);
+    assert.equal(status.assignees.length, 2);
+    assert.deepEqual(status.assignees[1].aliases, ['wife']);
+  });
+});
+
+describe('create_vikunja_task action', () => {
+  it('composes project_name, recurrence, priority, description, labels, and assignees in one call', async () => {
+    const calls = [];
+    const h = createHarness(
+      configuredStore({
+        local: {
+          'vikunja.assignees': JSON.stringify([{ id: 2, username: 'cayla', name: '', aliases: ['wife'] }]),
+        },
+      }),
+      async (url, opts) => {
+        const body = opts.body ? JSON.parse(opts.body) : null;
+        calls.push({ method: opts.method, url, body });
+        if (url.includes('/projects?')) {
+          return jsonResponse(200, [
+            { id: 1, title: 'Inbox', is_archived: false },
+            { id: 4, title: 'Cleaning & Maintenance', is_archived: false },
+          ]);
+        }
+        if (opts.method === 'PUT' && url.endsWith('/projects/4/tasks')) {
+          return jsonResponse(201, { id: 77, title: body.title });
+        }
+        if (url.includes('/labels?')) {
+          return jsonResponse(200, [{ id: 10, title: 'housework' }]);
+        }
+        if (opts.method === 'PUT' && url.endsWith('/tasks/77/labels')) {
+          return jsonResponse(201, { label_id: 10 });
+        }
+        if (url.endsWith('/projects/4/projectusers')) {
+          return jsonResponse(200, [{ id: 2, username: 'cayla', name: '' }]);
+        }
+        if (opts.method === 'PUT' && url.endsWith('/tasks/77/assignees')) {
+          return jsonResponse(201, { user_id: 2 });
+        }
+        return jsonResponse(404, {});
+      }
+    );
+
+    const res = await h.callAction({
+      action: 'create_vikunja_task',
+      args: {
+        title: 'Water the lawn',
+        description: 'Front and back yard',
+        project_name: 'Cleaning & Maintenance',
+        due_iso: '2026-12-20T10:00:00-08:00',
+        priority: 3,
+        repeat_every_days: 3,
+        repeat_from: 'due_date',
+        labels: ['Housework'],
+        assignees: ['wife'],
+      },
+    });
+
+    assert.equal(res.ok.text, 'Created "Water the lawn" in Vikunja.');
+    assert.equal(res.ok.url, 'https://todo.example.com/tasks/77');
+
+    const createCall = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/projects/4/tasks'));
+    assert.deepEqual(createCall.body, {
+      title: 'Water the lawn',
+      description: 'Front and back yard',
+      due_date: '2026-12-20T18:00:00.000Z',
+      reminders: [{
+        reminder: '0001-01-01T00:00:00Z',
+        relative_period: 0,
+        relative_to: 'due_date',
+      }],
+      priority: 3,
+      repeat_after: 259200,
+      repeat_mode: 0,
+    });
+    assert.ok(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/tasks/77/labels') && c.body.label_id === 10));
+    assert.ok(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/tasks/77/assignees') && c.body.user_id === 2));
+  });
+
+  it('supports repeat_monthly, repeat_from=completion, and rejects conflicting repeat options', async () => {
+    const payloads = [];
+    const h = createHarness(
+      configuredStore({ local: { 'vikunja.default_project_id': '1' } }),
+      async (_url, opts) => {
+        payloads.push(JSON.parse(opts.body));
+        return jsonResponse(201, { id: payloads.length });
+      }
+    );
+
+    const conflict = await h.callAction({
+      action: 'create_vikunja_task',
+      args: { title: 'Bad', repeat_every_days: 7, repeat_monthly: true },
+    });
+    assert.equal(conflict.error.code, 'INVALID_ARGS');
+
+    await h.callAction({
+      action: 'create_vikunja_task',
+      args: { title: 'Pay rent', repeat_monthly: true },
+    });
+    assert.equal(payloads[0].repeat_mode, 1);
+    assert.equal(payloads[0].repeat_after, undefined);
+
+    await h.callAction({
+      action: 'create_vikunja_task',
+      args: { title: 'Change filter', repeat_every_days: 30, repeat_from: 'completion' },
+    });
+    assert.equal(payloads[1].repeat_after, 30 * 86400);
+    assert.equal(payloads[1].repeat_mode, 2);
+  });
+
+  it('fails pre-create on unknown project_name, and returns ok with warning on post-create label/assignee failure', async () => {
+    const hUnknownProj = createHarness(configuredStore(), async () =>
+      jsonResponse(200, [{ id: 1, title: 'Inbox', is_archived: false }, { id: 6, title: 'Pets', is_archived: false }])
+    );
+    const err = await hUnknownProj.callAction({
+      action: 'create_vikunja_task',
+      args: { title: 'Buy food', project_name: 'Nonexistent' },
+    });
+    assert.equal(err.error.code, 'INVALID_ARGS');
+    assert.match(err.error.message, /Available projects: Inbox, Pets/);
+
+    const hPartial = createHarness(
+      configuredStore({ local: { 'vikunja.default_project_id': '1' } }),
+      async (url, opts) => {
+        if (opts.method === 'PUT' && url.endsWith('/projects/1/tasks')) {
+          return jsonResponse(201, { id: 88, title: 'Mow lawn' });
+        }
+        if (url.includes('/labels')) return jsonResponse(403, {});
+        if (url.includes('/projectusers')) return jsonResponse(200, []);
+        return jsonResponse(404, {});
+      }
+    );
+    const partialRes = await hPartial.callAction({
+      action: 'create_vikunja_task',
+      args: { title: 'Mow lawn', labels: ['chores'], assignees: ['Nobody'] },
+    });
+    assert.equal(partialRes.ok.url, 'https://todo.example.com/tasks/88');
+    assert.match(partialRes.ok.text, /Created "Mow lawn" in Vikunja\./);
+    assert.match(partialRes.ok.text, /labels skipped/);
+    assert.match(partialRes.ok.text, /unknown assignee "Nobody"/);
+  });
 });

@@ -1,24 +1,26 @@
 # Pebble Vikunja Plugin
 
-A native Pebble Index / Pebble mobile app (`v2.0.0+`) plugin for sending voice reminders and to-dos directly to a self-hosted [Vikunja](https://vikunja.io/) instance.
+A native Pebble Index / Pebble mobile app (`v2.0.0+`) plugin for sending voice reminders and rich tasks directly to a self-hosted [Vikunja](https://vikunja.io/) instance.
 
 ## Features
 
-- Registers Vikunja as a native Pebble Index **Reminders** destination (`reminders/configured`, `reminders/list`, `create_reminder`).
-- Connects directly from the Pebble mobile app to your Vikunja server's `/api/v1/` REST API (works across Vikunja `v0.24.x`–`v2.x` with no bridge server required).
-- Supports custom HTTPS instances (e.g., `https://todo.example.com`) and optional local-network HTTP instances (`localhost`, RFC1918 LAN IPs, `.local`/`.lan`/`.home`/`.internal`, and Tailscale `100.64.0.0/10` / `*.ts.net`).
-- Stores your Vikunja API token in `Pebble.secureStorage` and prevents accidental cross-origin token reuse when editing the server URL.
-- Includes connection testing, dynamic Vikunja project discovery, default project selection (falling back to Inbox), auto-reminder toggle, and default priority.
+- **Standard Reminders Destination (`create_reminder`):** Works with Pebble Index's built-in reminders (including offline/local-model capture) with `reminders/configured` and `reminders/list`.
+- **Rich & Recurring Tasks (`create_vikunja_task`):** Composable action exposed to the Index cloud assistant supporting any combination of:
+  - **Recurrence:** Fixed intervals (*"every 3 days at 10:00"*, *"every other Sunday"*) and monthly calendar repeats (*"1st of every month"*), counted from either the due date or completion date.
+  - **Projects:** Place tasks by project name (e.g., *"in Pets"*, *"in Cleaning & Maintenance"*).
+  - **Labels / Tags:** Attach existing labels (with an optional setting to auto-create missing labels).
+  - **Assignees & Nicknames:** Pull users from your Vikunja projects in plugin settings and add local spoken nicknames (e.g., *"assign to Cayla"*, *"assign to me"*).
+  - **Priority & Notes:** Set priority (`0`–`5`) and extra task description text.
+- **Direct Phone-to-Vikunja Connection:** Connects straight to `/api/v1/` across Vikunja `v0.24.x`–`v2.x` with no bridge server required; stores your API token in `Pebble.secureStorage`.
 
 ## Vikunja API Token Setup
 
-1. Open your Vikunja web app and go to **Settings → API Tokens**.
-2. Click **Create a token**.
-3. Enable the minimum permissions required for v1:
-   - **Projects:** `Read All`
-   - **Tasks:** `Create`
-   *(Optional: add **Tasks:** `Read All`, `Read One`, `Update` if you plan to reuse the token for future list/complete actions.)*
-4. Copy the `tk_...` token immediately and paste it into the Vikunja plugin settings page in the Pebble mobile app.
+1. Open your Vikunja web app and go to **Settings → API Tokens → Create a token**.
+2. Choose permissions using Vikunja's preset buttons:
+   - **Recommended (easiest, full v0.2 features):** Select **Full Access** — covers projects, tasks, recurrence, labels, and project assignees in one click. *(Tokens are always bounded by your own user permissions.)*
+   - **Alternative preset:** Select **Task Management**, and ensure **Projects: Read All** is enabled (plus **Project Users: Read All** if using assignees).
+   - **Minimal (capture-only without labels/assignees):** Enable only **Projects: Read All** and **Tasks: Create** (covers simple reminders, projects, priority, notes, and recurrence).
+3. Copy the `tk_...` token immediately and paste it into the Vikunja plugin settings page in the Pebble mobile app.
 
 ## Building & Sideloading
 
@@ -41,15 +43,15 @@ npm run build
 2. In the **Pebble** app, open **Settings** and enable **Show Debug Options**.
 3. Go to the **Apps** tab, tap the **Sideload App** (upload-file) icon in the top-right bar, and select `pebble-vikunja-plugin.pbw`.
 4. Approve the **Internet** permission prompt (and **Local Network** if using a LAN HTTP server), then switch to **Apps → Plugins → Vikunja**.
-5. Tap the Vikunja plugin's settings icon, enter your Vikunja URL and API token, tap **Test & load projects**, choose a default project if desired, and tap **Save settings**.
-6. In **Index 01 / Reminders settings**, select **Vikunja** as your reminder destination and dictate a test reminder (e.g., *"Remind me tomorrow at 9am to test Vikunja"*).
+5. Tap the Vikunja plugin's settings icon, enter your Vikunja URL and API token, tap **Test & load projects** (and **Load users from Vikunja** if you want to add assignee nicknames), then tap **Save settings**.
+6. In **Index 01 / Reminders settings**, select **Vikunja** as your reminder destination and dictate a test reminder (e.g., *"Remind me every three days at 10am to water the lawn, tag it housework, and assign it to Cayla"*).
 
 ## Self-Hosting & Troubleshooting
 
 - **Reverse proxies & SSO:** Ensure `/api/v1/*` passes the `Authorization` header through to Vikunja and is not intercepted by interactive SSO login walls (e.g., Authelia/Authentik forward-auth).
 - **HTTPS certificates:** Public/custom HTTPS instances must present a certificate trusted by Android/iOS (e.g., Let's Encrypt or Tailscale HTTPS). Self-signed certificates without an OS-installed root CA will fail with a network error.
 - **CORS:** If your mobile WebView enforces CORS on plugin requests, ensure Vikunja has `cors.enable: true` (default in most installs).
-- **401 Unauthorized / 403 Forbidden:** Verify the token hasn't expired and has **Projects: Read All** and **Tasks: Create** enabled.
+- **401 Unauthorized / 403 Forbidden:** Verify the token hasn't expired and has the required permissions (e.g., **Full Access** or **Task Management** + **Projects: Read All**).
 - **Permission blocked:** Re-open the Vikunja plugin's Permissions screen in the Pebble mobile app and confirm **Internet** (or **Local Network**) is enabled.
 
 ## Attribution & License

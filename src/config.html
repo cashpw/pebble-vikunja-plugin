@@ -63,6 +63,7 @@
     button:disabled { opacity: .55; cursor: default; }
     button.secondary { background: rgba(128,128,128,.22); color: inherit; }
     button.danger { background: #c53030; color: white; }
+    button.small { min-height: 36px; padding: 6px 10px; font-size: 14px; }
     .note { font-size: 13px; opacity: .82; }
     .warning, #blocked {
       padding: 10px 12px;
@@ -96,6 +97,21 @@
       border-radius: 8px;
       background: rgba(197,48,48,.08);
     }
+    .user-row {
+      margin-top: 12px;
+      padding: 10px;
+      border: 1px solid rgba(128,128,128,.35);
+      border-radius: 8px;
+    }
+    .user-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 14px;
+      font-weight: 600;
+    }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -103,7 +119,7 @@
   <p id="blocked" role="alert" hidden></p>
 
   <h1>Vikunja</h1>
-  <p>Connect your self-hosted Vikunja instance to send Pebble Index reminders and to-dos directly to your projects.</p>
+  <p>Connect your self-hosted Vikunja instance to send Pebble Index reminders, recurring tasks, labels, and assignees directly to your projects.</p>
 
   <label for="url">Vikunja server address</label>
   <input id="url" type="url" inputmode="url" autocomplete="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://todo.example.com">
@@ -118,8 +134,9 @@
   <label for="token">API token</label>
   <input id="token" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Paste your tk_... API token">
   <p class="note">
-    In Vikunja, open <strong>Settings → API Tokens</strong> and create a token with
-    <strong>Projects: Read All</strong> and <strong>Tasks: Create</strong>.
+    In Vikunja, open <strong>Settings → API Tokens → Create a token</strong>.
+    For the quickest setup covering projects, recurring tasks, labels, and assignees, choose the
+    <strong>Full Access</strong> preset (or <strong>Task Management</strong> + <strong>Projects: Read All</strong>).
     Stored privately in Pebble secure storage; never shown again after saving.
   </p>
 
@@ -143,6 +160,10 @@
       <input id="autoRemind" type="checkbox" checked> Attach a reminder at the due time
     </label>
 
+    <label class="toggle" for="autoCreateLabels">
+      <input id="autoCreateLabels" type="checkbox"> Auto-create missing labels when tagging by voice
+    </label>
+
     <label for="defaultPriority">Default priority</label>
     <select id="defaultPriority">
       <option value="0">None (0)</option>
@@ -152,6 +173,16 @@
       <option value="4">Urgent (4)</option>
       <option value="5">DO NOW (5)</option>
     </select>
+  </fieldset>
+
+  <fieldset>
+    <legend>Assignees &amp; nicknames</legend>
+    <p class="note">Pull usernames from your Vikunja projects and optionally add spoken nicknames (comma-separated) so you can say "assign to Cayla" or "assign to me".</p>
+    <div class="buttons">
+      <button id="loadUsers" class="secondary" type="button">Load users from Vikunja</button>
+    </div>
+    <div id="usersList"></div>
+    <p id="usersEmpty" class="note">No users loaded yet.</p>
   </fieldset>
 
   <div class="buttons">
@@ -169,13 +200,15 @@
   <script>
     (function () {
       var busy = false;
+      var assigneesState = [];
+
       function $(id) { return document.getElementById(id); }
       function setStatus(msg) { $('status').textContent = msg; }
       function send(message) { return Pebble.sendMessage('plugin', message); }
 
       function setBusy(nextBusy) {
         busy = nextBusy;
-        ['test', 'save', 'forget', 'confirmForgetYes', 'confirmForgetNo'].forEach(function (id) {
+        ['test', 'save', 'loadUsers', 'forget', 'confirmForgetYes', 'confirmForgetNo'].forEach(function (id) {
           $(id).disabled = nextBusy;
         });
       }
@@ -216,6 +249,45 @@
         sel.value = selectedId || '';
       }
 
+      function renderAssignees() {
+        var container = $('usersList');
+        container.textContent = '';
+        $('usersEmpty').hidden = assigneesState.length > 0;
+
+        assigneesState.forEach(function (u, idx) {
+          var row = document.createElement('div');
+          row.className = 'user-row';
+
+          var header = document.createElement('div');
+          header.className = 'user-header';
+
+          var labelSpan = document.createElement('span');
+          labelSpan.textContent = (u.username || u.name || 'User') + ' (#' + u.id + ')';
+          header.appendChild(labelSpan);
+
+          var removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'secondary small';
+          removeBtn.textContent = 'Remove';
+          removeBtn.onclick = function () {
+            assigneesState.splice(idx, 1);
+            renderAssignees();
+          };
+          header.appendChild(removeBtn);
+          row.appendChild(header);
+
+          var input = document.createElement('input');
+          input.type = 'text';
+          input.placeholder = 'Nicknames / aliases (e.g. me, Cayla)';
+          input.value = (u.aliases || []).join(', ');
+          input.oninput = function () {
+            u.aliases = input.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+          };
+          row.appendChild(input);
+          container.appendChild(row);
+        });
+      }
+
       async function checkPermissions() {
         try {
           var r = await send({ type: 'permissions', allow_local_http: $('localhttp').checked });
@@ -245,7 +317,10 @@
           $('url').value = r.url || '';
           $('localhttp').checked = r.allow_local_http === true;
           $('autoRemind').checked = r.auto_remind !== false;
+          $('autoCreateLabels').checked = r.auto_create_labels === true;
           $('defaultPriority').value = String(r.default_priority || 0);
+          assigneesState = Array.isArray(r.assignees) ? r.assignees : [];
+          renderAssignees();
           $('forget').hidden = !r.configured;
           $('confirmDisconnect').hidden = true;
           updateLocalMode();
@@ -296,6 +371,32 @@
         }
       };
 
+      $('loadUsers').onclick = async function () {
+        if (busy) return;
+        setBusy(true);
+        setStatus('Loading users from Vikunja projects…');
+        try {
+          var r = await send({
+            type: 'load_users',
+            url: $('url').value,
+            token: $('token').value,
+            allow_local_http: $('localhttp').checked,
+            existing_assignees: assigneesState,
+          });
+          if (!r.ok) {
+            setStatus(r.error || 'Could not load users from Vikunja.');
+            return;
+          }
+          assigneesState = Array.isArray(r.users) ? r.users : [];
+          renderAssignees();
+          setStatus('Loaded ' + assigneesState.length + ' user' + (assigneesState.length === 1 ? '' : 's') + '. Edit nicknames if desired, then tap "Save settings".');
+        } catch (e) {
+          setStatus('Could not load users: ' + e.message);
+        } finally {
+          setBusy(false);
+        }
+      };
+
       $('save').onclick = async function () {
         if (busy) return;
         setBusy(true);
@@ -308,7 +409,9 @@
             allow_local_http: $('localhttp').checked,
             default_project_id: $('defaultProject').value,
             auto_remind: $('autoRemind').checked,
+            auto_create_labels: $('autoCreateLabels').checked,
             default_priority: Number($('defaultPriority').value || 0),
+            assignees: assigneesState,
           });
           if (!r.ok) {
             setStatus(r.error || 'Could not save settings.');
@@ -316,10 +419,14 @@
           }
           $('token').value = '';
           $('url').value = r.url || $('url').value;
+          if (Array.isArray(r.assignees)) {
+            assigneesState = r.assignees;
+            renderAssignees();
+          }
           $('forget').hidden = false;
           $('confirmDisconnect').hidden = true;
           updateTokenPlaceholder(true);
-          setStatus('Saved. Vikunja is ready for Pebble Index reminders.');
+          setStatus('Saved. Vikunja is ready for Pebble Index reminders and tasks.');
           await checkPermissions();
           await refreshProjectsSilently($('defaultProject').value);
         } catch (e) {
@@ -344,6 +451,7 @@
         try {
           await send({ type: 'forget' });
           $('token').value = '';
+          assigneesState = [];
           await loadStatus();
         } catch (e) {
           setStatus('Could not disconnect: ' + e.message);
