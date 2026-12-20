@@ -364,3 +364,105 @@ export function buildTaskPayload(fields, prefs) {
   }
   return task;
 }
+
+export function normalizeZeroDate(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  if (value.indexOf('0001-01-01') === 0) return null;
+  var ms = Date.parse(value);
+  if (isNaN(ms)) return null;
+  var d = new Date(ms);
+  if (d.getUTCFullYear() <= 1) return null;
+  return d.toISOString();
+}
+
+export function filterTasks(tasks, opts) {
+  var o = opts || {};
+  var dueBeforeMs = o.dueBeforeIso ? Date.parse(o.dueBeforeIso) : null;
+  var dueAfterMs = o.dueAfterIso ? Date.parse(o.dueAfterIso) : null;
+  var labelLower = o.label ? String(o.label).trim().toLowerCase() : '';
+  var minPriority = typeof o.minPriority === 'number' ? o.minPriority : 0;
+  var includeDone = o.includeDone === true;
+
+  var filtered = [];
+  for (var i = 0; i < tasks.length; i += 1) {
+    var t = tasks[i];
+    if (!includeDone && t.done === true) continue;
+    var dueIso = normalizeZeroDate(t.due_date);
+    var dueMs = dueIso ? Date.parse(dueIso) : null;
+    if (dueBeforeMs !== null && (dueMs === null || dueMs > dueBeforeMs)) continue;
+    if (dueAfterMs !== null && (dueMs === null || dueMs < dueAfterMs)) continue;
+    if (minPriority > 0 && Number(t.priority || 0) < minPriority) continue;
+    if (labelLower) {
+      var taskLabels = Array.isArray(t.labels) ? t.labels : [];
+      var hasLabel = false;
+      for (var j = 0; j < taskLabels.length; j += 1) {
+        if (String((taskLabels[j] && taskLabels[j].title) || '').trim().toLowerCase() === labelLower) {
+          hasLabel = true;
+          break;
+        }
+      }
+      if (!hasLabel) continue;
+    }
+    filtered.push({ task: t, dueIso: dueIso, dueMs: dueMs });
+  }
+
+  // Sort dated tasks chronologically first, then undated tasks by ID.
+  filtered.sort(function (a, b) {
+    if (a.dueMs !== null && b.dueMs !== null) return a.dueMs - b.dueMs;
+    if (a.dueMs !== null) return -1;
+    if (b.dueMs !== null) return 1;
+    return a.task.id - b.task.id;
+  });
+
+  var limit = o.limit || 10;
+  return {
+    total: filtered.length,
+    items: filtered.slice(0, limit),
+  };
+}
+
+export function formatTaskListSummary(result, projectNamesById) {
+  if (result.items.length === 0) {
+    return 'No matching Vikunja tasks found.';
+  }
+  var lines = result.items.map(function (entry) {
+    var t = entry.task;
+    var parts = ['[#' + t.id + '] ' + t.title.trim()];
+    var projName = projectNamesById && projectNamesById[t.project_id];
+    if (projName) parts.push('(' + projName + ')');
+    if (entry.dueIso) parts.push('due ' + entry.dueIso);
+    if (Number(t.priority || 0) > 0) parts.push('P' + t.priority);
+    if (t.done === true) parts.push('[done]');
+    return parts.join(' ');
+  });
+  var header = result.total > result.items.length
+    ? 'Showing ' + result.items.length + ' of ' + result.total + ' matching tasks:'
+    : 'Found ' + result.items.length + ' task' + (result.items.length === 1 ? ':' : 's:');
+  return header + '\n' + lines.join('\n');
+}
+
+export function matchTaskByTitle(tasks, query) {
+  var raw = String(query || '').trim();
+  var lower = raw.toLowerCase();
+  if (!lower) return { ok: false, candidates: [] };
+
+  var exact = [];
+  var prefix = [];
+  var substring = [];
+
+  for (var i = 0; i < tasks.length; i += 1) {
+    var t = tasks[i];
+    if (t.done === true) continue;
+    var titleLower = String(t.title || '').trim().toLowerCase();
+    if (titleLower === lower) exact.push(t);
+    else if (titleLower.indexOf(lower) === 0) prefix.push(t);
+    else if (titleLower.indexOf(lower) !== -1) substring.push(t);
+  }
+
+  var tiers = [exact, prefix, substring];
+  for (var k = 0; k < tiers.length; k += 1) {
+    if (tiers[k].length === 1) return { ok: true, task: tiers[k][0] };
+    if (tiers[k].length > 1) return { ok: false, ambiguous: true, candidates: tiers[k].slice(0, 5) };
+  }
+  return { ok: false, ambiguous: false, candidates: [] };
+}

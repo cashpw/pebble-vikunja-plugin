@@ -304,3 +304,97 @@ describe('create_vikunja_task action', () => {
     assert.match(unknown.error.message, /Available projects: Home Care, Home Office/);
   });
 });
+
+describe('list_vikunja_tasks action', () => {
+  it('lists open tasks, filters by due_before/label/min_priority, normalizes zero-dates, and falls back from /tasks to /tasks/all', async () => {
+    const urls = [];
+    const h = createHarness(configuredStore(), async (url) => {
+      urls.push(url);
+      if (url.includes('/projects?')) {
+        return jsonResponse(200, [{ id: 6, title: 'Pets', is_archived: false }]);
+      }
+      if (url.includes('/api/v1/tasks?')) {
+        return jsonResponse(404, {}); // simulate older Vikunja v1.x
+      }
+      if (url.includes('/api/v1/tasks/all?')) {
+        return jsonResponse(200, [
+          { id: 10, title: 'Undated task', project_id: 6, done: false, due_date: '0001-01-01T00:00:00Z', priority: 1, labels: [{ title: 'pets' }] },
+          { id: 11, title: 'Feed cat', project_id: 6, done: false, due_date: '2026-12-20T17:00:00Z', priority: 3, labels: [{ title: 'Pets' }] },
+          { id: 12, title: 'Low prio', project_id: 6, done: false, due_date: '2026-12-20T18:00:00Z', priority: 1, labels: [{ title: 'pets' }] },
+        ]);
+      }
+      return jsonResponse(404, {});
+    });
+
+    const res = await h.callAction({
+      action: 'list_vikunja_tasks',
+      args: { label: 'pets', min_priority: 2, due_before: '2026-12-21T00:00:00Z' },
+    });
+
+    assert.ok(urls.some((u) => u.includes('/api/v1/tasks?')));
+    assert.ok(urls.some((u) => u.includes('/api/v1/tasks/all?')));
+    assert.match(res.ok.text, /Found 1 task:/);
+    assert.match(res.ok.text, /\[#11\] Feed cat \(Pets\) due 2026-12-20T17:00:00\.000Z P3/);
+  });
+
+  it('validates invalid due_before, min_priority, and limit arguments', async () => {
+    const h = createHarness(configuredStore());
+    assert.equal((await h.callAction({ action: 'list_vikunja_tasks', args: { due_before: 'tomorrow' } })).error.code, 'INVALID_ARGS');
+    assert.equal((await h.callAction({ action: 'list_vikunja_tasks', args: { min_priority: 9 } })).error.code, 'INVALID_ARGS');
+    assert.equal((await h.callAction({ action: 'list_vikunja_tasks', args: { limit: 100 } })).error.code, 'INVALID_ARGS');
+  });
+});
+
+describe('complete_vikunja_task action', () => {
+  it('completes a task by task_id via read-modify-write preserving existing reminders', async () => {
+    let posted = null;
+    const h = createHarness(configuredStore(), async (url, opts) => {
+      if (opts.method === 'GET' && url.endsWith('/tasks/42')) {
+        return jsonResponse(200, {
+          id: 42,
+          title: 'Pay rent',
+          done: false,
+          reminders: [{ reminder: '2026-12-25T09:00:00Z', relative_period: 0, relative_to: '' }],
+        });
+      }
+      if (opts.method === 'POST' && url.endsWith('/tasks/42')) {
+        posted = JSON.parse(opts.body);
+        return jsonResponse(200, posted);
+      }
+      return jsonResponse(404, {});
+    });
+
+    const res = await h.callAction({ action: 'complete_vikunja_task', args: { task_id: 42 } });
+    assert.equal(res.ok.text, 'Completed "Pay rent" in Vikunja.');
+    assert.equal(res.ok.url, 'https://todo.example.com/tasks/42');
+    assert.equal(posted.done, true);
+    assert.equal(posted.reminders.length, 1);
+  });
+
+  it('matches by title, returns candidates on ambiguity without mutating, and handles already-done tasks', async () => {
+    let mutated = false;
+    const hAmbig = createHarness(configuredStore(), async (url, opts) => {
+      if (opts.method === 'POST') mutated = true;
+      if (url.includes('/tasks?')) {
+        return jsonResponse(200, [
+          { id: 10, title: 'Buy cat food', done: false },
+          { id: 11, title: 'Buy cat litter', done: false },
+        ]);
+      }
+      return jsonResponse(404, {});
+    });
+    const ambig = await hAmbig.callAction({ action: 'complete_vikunja_task', args: { title: 'Buy cat' } });
+    assert.equal(ambig.error.code, 'INVALID_ARGS');
+    assert.match(ambig.error.message, /#10 "Buy cat food"/);
+    assert.equal(mutated, false);
+
+    const hAlreadyDone = createHarness(configuredStore(), async (url, opts) => {
+      if (opts.method === 'GET' && url.endsWith('/tasks/5')) {
+        return jsonResponse(200, { id: 5, title: 'Done task', done: true });
+      }
+      throw new Error('should not POST an already completed task');
+    });
+    const doneRes = await hAlreadyDone.callAction({ action: 'complete_vikunja_task', args: { task_id: 5 } });
+    assert.match(doneRes.ok.text, /already completed/);
+  });
+});

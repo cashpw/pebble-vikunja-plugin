@@ -320,3 +320,62 @@ export async function attachAssignee(apiRoot, token, taskId, userId) {
     true
   );
 }
+
+export async function fetchTasks(apiRoot, token, opts) {
+  var o = opts || {};
+  var params = [];
+  if (!o.includeDone) {
+    params.push('filter=' + encodeURIComponent('done = false'));
+  }
+  if (o.search) {
+    params.push('s=' + encodeURIComponent(o.search));
+  }
+  params.push('sort_by=due_date');
+  params.push('order_by=asc');
+
+  var query = params.length > 0 ? '?' + params.join('&') : '';
+  var maxPages = o.maxPages || 4;
+  var filterFn = function (t) {
+    return t && typeof t.id === 'number' && t.id > 0 && typeof t.title === 'string';
+  };
+
+  if (o.projectId) {
+    var projPath = '/projects/' + encodeURIComponent(String(o.projectId)) + '/tasks' + query;
+    var projRes = await fetchPaginated(apiRoot, projPath, token, {
+      maxPages: maxPages,
+      malformedMessage: 'Vikunja returned a malformed task list.',
+      filter: filterFn,
+    });
+    if (!projRes.ok) return projRes;
+    return { ok: true, status: 200, tasks: projRes.items };
+  }
+
+  // Vikunja v2.x serves global tasks at /api/v1/tasks; v0.24-v1.x used /api/v1/tasks/all.
+  var v2Res = await fetchPaginated(apiRoot, '/tasks' + query, token, {
+    maxPages: maxPages,
+    malformedMessage: 'Vikunja returned a malformed task list.',
+    filter: filterFn,
+  });
+  if (v2Res.ok) {
+    return { ok: true, status: 200, tasks: v2Res.items };
+  }
+  if (v2Res.status === 404 || v2Res.status === 405) {
+    var v1Res = await fetchPaginated(apiRoot, '/tasks/all' + query, token, {
+      maxPages: maxPages,
+      malformedMessage: 'Vikunja returned a malformed task list.',
+      filter: filterFn,
+    });
+    if (!v1Res.ok) return v1Res;
+    return { ok: true, status: 200, tasks: v1Res.items };
+  }
+  return v2Res;
+}
+
+export async function fetchTask(apiRoot, token, taskId) {
+  return requestJson(apiRoot, 'GET', '/tasks/' + encodeURIComponent(String(taskId)), null, token, true);
+}
+
+export async function updateTask(apiRoot, token, taskId, payload) {
+  // Vikunja v1 uses POST /tasks/{id} for updates (callers must read-modify-write).
+  return requestJson(apiRoot, 'POST', '/tasks/' + encodeURIComponent(String(taskId)), payload, token, true);
+}

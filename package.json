@@ -1,7 +1,7 @@
 {
   "name": "pebble-vikunja-plugin",
   "author": "cashpw",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "scripts": {
     "bundle": "esbuild src/plugin/index.js --bundle --format=iife --target=es2020 --outfile=dist/index.js",
@@ -31,7 +31,7 @@
       }
     ],
     "plugin": {
-      "description": "Creates Vikunja tasks and reminders with projects, recurrence, labels, assignees, and priority.",
+      "description": "Creates, lists, and completes Vikunja tasks and reminders with projects, recurrence, labels, assignees, and priority.",
       "script": "dist/index.js",
       "sources": [
         {
@@ -205,6 +205,88 @@
             "required": [
               "title"
             ],
+            "additionalProperties": false
+          },
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        },
+        {
+          "name": "list_vikunja_tasks",
+          "description": "List open Vikunja tasks and reminders. Filter by project_name, search text, due_before/due_after RFC3339 timestamps, label, or min_priority. Returns task IDs, titles, projects, due dates, and priorities.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "project_name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional Vikunja project name or numeric project ID."
+              },
+              "search": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional search text matching task title or description."
+              },
+              "due_before": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Optional RFC3339 instant; include only tasks due on or before this time."
+              },
+              "due_after": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Optional RFC3339 instant; include only tasks due on or after this time."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional label/tag name filter."
+              },
+              "min_priority": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5,
+                "description": "Optional minimum priority (0-5)."
+              },
+              "include_done": {
+                "type": "boolean",
+                "description": "Set true to include completed tasks (default: false)."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25,
+                "description": "Maximum number of tasks to return (default: 10)."
+              }
+            },
+            "additionalProperties": false
+          },
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        },
+        {
+          "name": "complete_vikunja_task",
+          "description": "Mark an open Vikunja task or reminder as completed. Provide task_id (preferred, from list_vikunja_tasks) or title (with optional project_name). If multiple open tasks match title, returns candidates without modifying any task.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task_id": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Numeric Vikunja task ID (preferred when known)."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Task title to match against open tasks when task_id is omitted."
+              },
+              "project_name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Optional project name or numeric ID to narrow title matching."
+              }
+            },
             "additionalProperties": false
           },
           "destructive": false,

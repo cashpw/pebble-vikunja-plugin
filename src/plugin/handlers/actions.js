@@ -2,11 +2,16 @@
 
 import {
   buildTaskPayload,
+  filterTasks,
+  formatTaskListSummary,
   hasArg,
+  matchTaskByTitle,
+  parseDueIso,
   parseTaskFields,
   pickDefaultProjectId,
   resolveAssigneeQuery,
   resolveProjectByNameOrId,
+  validPositiveInt,
 } from '../resolvers.js';
 import { getConnection } from '../storage.js';
 import { taskUrl } from '../url.js';
@@ -18,8 +23,11 @@ import {
   fetchLabels,
   fetchProjects,
   fetchProjectUsers,
+  fetchTask,
+  fetchTasks,
   MAX_PAGES,
   respondWithHttpError,
+  updateTask,
 } from '../vikunja-client.js';
 
 async function attachLabelsBestEffort(conn, taskId, requestedLabels) {
@@ -223,12 +231,193 @@ async function executeCreate(conn, args, isRich, respond) {
   });
 }
 
+async function executeListTasks(conn, args, respond) {
+  var dueBeforeIso = null;
+  if (hasArg(args, 'due_before')) {
+    if (typeof args.due_before !== 'string' || !parseDueIso(args.due_before)) {
+      respond.error('INVALID_ARGS', 'due_before must be a valid RFC3339 date-time.');
+      return;
+    }
+    dueBeforeIso = parseDueIso(args.due_before);
+  }
+
+  var dueAfterIso = null;
+  if (hasArg(args, 'due_after')) {
+    if (typeof args.due_after !== 'string' || !parseDueIso(args.due_after)) {
+      respond.error('INVALID_ARGS', 'due_after must be a valid RFC3339 date-time.');
+      return;
+    }
+    dueAfterIso = parseDueIso(args.due_after);
+  }
+
+  var minPriority = 0;
+  if (hasArg(args, 'min_priority')) {
+    if (typeof args.min_priority !== 'number' || !isFinite(args.min_priority) ||
+        Math.floor(args.min_priority) !== args.min_priority || args.min_priority < 0 || args.min_priority > 5) {
+      respond.error('INVALID_ARGS', 'min_priority must be an integer between 0 and 5.');
+      return;
+    }
+    minPriority = args.min_priority;
+  }
+
+  var limit = 10;
+  if (hasArg(args, 'limit')) {
+    if (!validPositiveInt(args.limit, 25)) {
+      respond.error('INVALID_ARGS', 'limit must be an integer between 1 and 25.');
+      return;
+    }
+    limit = args.limit;
+  }
+
+  var includeDone = args.include_done === true;
+  var search = hasArg(args, 'search') && typeof args.search === 'string' ? args.search.trim() : '';
+  var label = hasArg(args, 'label') && typeof args.label === 'string' ? args.label.trim() : '';
+
+  var projResp = await fetchProjects(conn.apiRoot, conn.token, MAX_PAGES);
+  var projectNamesById = {};
+  var targetProjectId = null;
+  if (projResp.ok) {
+    for (var i = 0; i < projResp.projects.length; i += 1) {
+      projectNamesById[projResp.projects[i].id] = projResp.projects[i].title.trim();
+    }
+  }
+
+  if (hasArg(args, 'project_name') && String(args.project_name).trim()) {
+    if (!projResp.ok) {
+      respondWithHttpError(projResp, conn.host, conn.isLocal, respond, 'load projects');
+      return;
+    }
+    var resolved = resolveProjectByNameOrId(projResp.projects, args.project_name);
+    if (!resolved.ok) {
+      respond.error('INVALID_ARGS', resolved.error);
+      return;
+    }
+    targetProjectId = resolved.project.id;
+  }
+
+  var tasksResp = await fetchTasks(conn.apiRoot, conn.token, {
+    projectId: targetProjectId,
+    includeDone: includeDone,
+    search: search,
+  });
+  if (!tasksResp.ok) {
+    respondWithHttpError(tasksResp, conn.host, conn.isLocal, respond, 'list tasks');
+    return;
+  }
+
+  var filtered = filterTasks(tasksResp.tasks, {
+    dueBeforeIso: dueBeforeIso,
+    dueAfterIso: dueAfterIso,
+    label: label,
+    minPriority: minPriority,
+    includeDone: includeDone,
+    limit: limit,
+  });
+
+  respond.ok({
+    text: formatTaskListSummary(filtered, projectNamesById),
+  });
+}
+
+async function executeCompleteTask(conn, args, respond) {
+  var hasId = hasArg(args, 'task_id');
+  var hasTitle = hasArg(args, 'title') && typeof args.title === 'string' && args.title.trim().length > 0;
+  if (!hasId && !hasTitle) {
+    respond.error('INVALID_ARGS', 'Provide task_id or title to complete a task.');
+    return;
+  }
+
+  var targetTaskId = null;
+  if (hasId) {
+    if (!validPositiveInt(args.task_id)) {
+      respond.error('INVALID_ARGS', 'task_id must be a positive integer.');
+      return;
+    }
+    targetTaskId = args.task_id;
+  } else {
+    var targetProjectId = null;
+    if (hasArg(args, 'project_name') && String(args.project_name).trim()) {
+      var projResp = await fetchProjects(conn.apiRoot, conn.token, MAX_PAGES);
+      if (!projResp.ok) {
+        respondWithHttpError(projResp, conn.host, conn.isLocal, respond, 'load projects');
+        return;
+      }
+      var resolved = resolveProjectByNameOrId(projResp.projects, args.project_name);
+      if (!resolved.ok) {
+        respond.error('INVALID_ARGS', resolved.error);
+        return;
+      }
+      targetProjectId = resolved.project.id;
+    }
+
+    var searchQuery = args.title.trim();
+    var openResp = await fetchTasks(conn.apiRoot, conn.token, {
+      projectId: targetProjectId,
+      includeDone: false,
+      search: searchQuery,
+    });
+    if (!openResp.ok) {
+      respondWithHttpError(openResp, conn.host, conn.isLocal, respond, 'search tasks');
+      return;
+    }
+
+    var match = matchTaskByTitle(openResp.tasks, searchQuery);
+    if (!match.ok) {
+      if (match.ambiguous) {
+        var list = match.candidates.map(function (t) { return '#' + t.id + ' "' + t.title.trim() + '"'; }).join(', ');
+        respond.error('INVALID_ARGS', 'Multiple open tasks match "' + searchQuery + '": ' + list + '. Specify task_id or project_name.');
+      } else {
+        respond.error('INVALID_ARGS', 'No open task matching "' + searchQuery + '" was found.');
+      }
+      return;
+    }
+    targetTaskId = match.task.id;
+  }
+
+  // Read-modify-write so Vikunja v1 POST /tasks/{id} preserves title, reminders, and other fields.
+  var currentResp = await fetchTask(conn.apiRoot, conn.token, targetTaskId);
+  if (!currentResp.ok) {
+    respondWithHttpError(currentResp, conn.host, conn.isLocal, respond, 'load task #' + targetTaskId);
+    return;
+  }
+  var task = currentResp.json;
+  if (!task || typeof task.id !== 'number') {
+    respond.error('PLUGIN_UNAVAILABLE', 'Vikunja returned an invalid task object.');
+    return;
+  }
+  if (task.done === true) {
+    respond.ok({
+      text: 'Task "' + task.title + '" is already completed.',
+      url: taskUrl(conn.webRoot, task.id),
+    });
+    return;
+  }
+
+  var updated = Object.assign({}, task, { done: true });
+  var saveResp = await updateTask(conn.apiRoot, conn.token, task.id, updated);
+  if (!saveResp.ok) {
+    respondWithHttpError(saveResp, conn.host, conn.isLocal, respond, 'complete task #' + task.id);
+    return;
+  }
+
+  respond.ok({
+    text: 'Completed "' + task.title + '" in Vikunja.',
+    url: taskUrl(conn.webRoot, task.id),
+  });
+}
+
 var ACTION_HANDLERS = {
   create_reminder: function (conn, args, respond) {
     return executeCreate(conn, args, false, respond);
   },
   create_vikunja_task: function (conn, args, respond) {
     return executeCreate(conn, args, true, respond);
+  },
+  list_vikunja_tasks: function (conn, args, respond) {
+    return executeListTasks(conn, args, respond);
+  },
+  complete_vikunja_task: function (conn, args, respond) {
+    return executeCompleteTask(conn, args, respond);
   },
 };
 

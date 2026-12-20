@@ -11,6 +11,8 @@ A native Pebble Index / Pebble mobile app (`v2.0.0+`) plugin for sending voice r
   - **Labels / Tags:** Attach existing labels (with an optional setting to auto-create missing labels).
   - **Assignees & Nicknames:** Pull users from your Vikunja projects in plugin settings and add local spoken nicknames (e.g., *"assign to Cayla"*, *"assign to me"*).
   - **Priority & Notes:** Set priority (`0`–`5`) and extra task description text.
+- **Voice Task Queries (`list_vikunja_tasks`):** Ask what's due or list tasks filtered by project, search text, due date range, label, or priority.
+- **Voice Task Completion (`complete_vikunja_task`):** Mark open tasks done by ID or title (with safe ambiguity checks).
 - **Direct Phone-to-Vikunja Connection:** Connects straight to `/api/v1/` across Vikunja `v0.24.x`–`v2.x` with no bridge server required; stores your API token in `Pebble.secureStorage`.
 
 ## Vikunja API Token Setup
